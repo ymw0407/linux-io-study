@@ -37,46 +37,38 @@
       <div id="split-layout" class="split-layout">
         <!-- LEFT: Canonical Linux Storage I/O Stack Diagram -->
         <article class="card stack-card">
-          <div class="card-head compact-head">
-            <div>
-              <h1 class="card-title">Linux Storage I/O Stack</h1>
-              <p class="card-desc">아무 박스나 클릭하면 오른쪽 패널에 <strong>READ / WRITE 상세 설명</strong>과 내부 구조가 바로 열립니다.</p>
+          <div class="stack-toolbar">
+            <div class="control-bar">
+              <div id="master-mode-bar" class="segmented" role="tablist" aria-label="I/O 경로 모드">
+                <button class="seg-btn is-active" type="button" data-mode="buffered">Buffered</button>
+                <button class="seg-btn" type="button" data-mode="odirect">O_DIRECT</button>
+                <button class="seg-btn" type="button" data-mode="mmap">mmap</button>
+                <button class="seg-btn" type="button" data-mode="iouring">io_uring</button>
+                <button class="seg-btn" type="button" data-mode="raw">Raw Dev</button>
+                <button class="seg-btn" type="button" data-mode="spdk">SPDK</button>
+              </div>
+
+              <div id="master-dir-bar" class="segmented" role="tablist" aria-label="READ/WRITE 방향">
+                <button class="seg-btn is-read is-active" type="button" data-dir="read">READ</button>
+                <button class="seg-btn is-write" type="button" data-dir="write">WRITE</button>
+              </div>
             </div>
-            <div class="tag-row">
-              <span class="tag tag-mem">메모리 축</span>
-              <span class="tag tag-io">스토리지 축</span>
+
+            <div class="stepper stepper-top">
+              <div id="master-step-pills" class="step-pills"></div>
+              <div class="step-actions">
+                <button id="master-prev" class="btn" type="button">이전 (&larr;)</button>
+                <button id="master-next" class="btn btn-primary" type="button">다음 (&rarr;)</button>
+                <button id="master-play" class="btn" type="button">자동 재생</button>
+                <button id="master-reset" class="btn" type="button">전체 보기</button>
+              </div>
             </div>
           </div>
 
-          <div class="control-bar">
-            <div id="master-mode-bar" class="segmented" role="tablist" aria-label="I/O 경로 모드">
-              <button class="seg-btn is-active" type="button" data-mode="buffered">Buffered</button>
-              <button class="seg-btn" type="button" data-mode="odirect">O_DIRECT</button>
-              <button class="seg-btn" type="button" data-mode="mmap">mmap</button>
-              <button class="seg-btn" type="button" data-mode="iouring">io_uring</button>
-              <button class="seg-btn" type="button" data-mode="raw">Raw Dev</button>
-              <button class="seg-btn" type="button" data-mode="spdk">SPDK</button>
-            </div>
-
-            <div id="master-dir-bar" class="segmented" role="tablist" aria-label="READ/WRITE 방향">
-              <button class="seg-btn is-read is-active" type="button" data-dir="read">READ</button>
-              <button class="seg-btn is-write" type="button" data-dir="write">WRITE</button>
-            </div>
-          </div>
+          <!-- Narration placed ABOVE the SVG so it's always visible above the fold! -->
+          <div id="master-narration" class="narration-box narration-top"></div>
 
           <div id="master-svg-stage" class="svg-wrap stack-svg-wrap"></div>
-
-          <div class="stepper">
-            <div id="master-step-pills" class="step-pills"></div>
-            <div class="step-actions">
-              <button id="master-prev" class="btn" type="button">이전 (&larr;)</button>
-              <button id="master-next" class="btn btn-primary" type="button">다음 (&rarr;)</button>
-              <button id="master-play" class="btn" type="button">자동 재생</button>
-              <button id="master-reset" class="btn" type="button">전체 보기</button>
-            </div>
-          </div>
-
-          <div id="master-narration" class="narration-box"></div>
         </article>
 
         <!-- RIGHT: Sticky Detailed Component Inspector -->
@@ -133,6 +125,21 @@
       </article>
     </section>
   </main>
+
+  <!-- Full-size Mini Simulator Modal -->
+  <div id="sim-modal" class="sim-modal is-hidden" role="dialog" aria-modal="true" aria-labelledby="sim-modal-title">
+    <div id="sim-modal-backdrop" class="sim-modal-backdrop"></div>
+    <div class="sim-modal-dialog card">
+      <div class="card-head compact-head">
+        <div>
+          <h3 id="sim-modal-title" class="card-title">미니 시뮬레이터 크게 보기</h3>
+          <p class="card-desc">키보드 <code>&larr;</code> / <code>&rarr;</code> 로 단계를 넘기고 <code>Esc</code>로 닫을 수 있습니다.</p>
+        </div>
+        <button id="sim-modal-close" class="btn" type="button">닫기 (Esc)</button>
+      </div>
+      <div id="sim-modal-body"></div>
+    </div>
+  </div>
 
   <footer class="site-footer">
     <span>linux-io-study · Linux Storage Stack &amp; Virtual Memory 공개 학습 노트</span>

@@ -9,11 +9,12 @@
     view: 'atlas',
     masterMode: 'buffered',
     masterDir: 'read',
-    masterStep: -1, // start with full canonical stack visible so every box is inviting to click!
+    masterStep: -1,
     masterTimer: null,
     selectedConcept: 'page-cache',
     inspectorTab: 'explain', // 'explain' | 'sim' | 'memo'
     inspectorExpanded: false,
+    modalOpen: false,
     detailScenario: 0,
     detailStep: 0,
     detailTimer: null,
@@ -28,15 +29,11 @@
     try {
       var raw = localStorage.getItem(key);
       return raw ? JSON.parse(raw) : fallback;
-    } catch (e) {
-      return fallback;
-    }
+    } catch (e) { return fallback; }
   }
 
   function saveJSON(key, val) {
-    try {
-      localStorage.setItem(key, JSON.stringify(val));
-    } catch (e) { /* ignore storage errors */ }
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
   }
 
   function esc(str) {
@@ -57,8 +54,7 @@
     if (kind === 'detail' && state.detailTimer) {
       clearInterval(state.detailTimer);
       state.detailTimer = null;
-      var db = document.getElementById('detail-play');
-      if (db) db.textContent = '자동 재생';
+      document.querySelectorAll('.js-detail-play').forEach(function (b) { b.textContent = '자동 재생'; });
     }
   }
 
@@ -87,6 +83,39 @@
     var doneCount = list.filter(function (c) { return !!state.done[c.id]; }).length;
     var el = document.getElementById('progress-pill');
     if (el) el.textContent = '완료 ' + doneCount + '/' + list.length;
+    syncDoneDotsOnStack();
+  }
+
+  function syncDoneDotsOnStack() {
+    var svg = document.querySelector('#master-svg-stage svg');
+    if (!svg) return;
+    svg.querySelectorAll('.svg-done-dot').forEach(function (d) { d.remove(); });
+    svg.querySelectorAll('.svg-node[data-concept]').forEach(function (node) {
+      var cid = node.getAttribute('data-concept');
+      if (!state.done[cid]) return;
+      var box = node.querySelector('.node-box');
+      if (!box) return;
+      var x = Number(box.getAttribute('x')) + Number(box.getAttribute('width')) - 11;
+      var y = Number(box.getAttribute('y')) + 11;
+      var dot = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      dot.setAttribute('class', 'svg-done-dot');
+      var c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('cx', String(x));
+      c.setAttribute('cy', String(y));
+      c.setAttribute('r', '7');
+      c.setAttribute('fill', 'var(--ok)');
+      var t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      t.setAttribute('x', String(x));
+      t.setAttribute('y', String(y + 4));
+      t.setAttribute('text-anchor', 'middle');
+      t.setAttribute('font-size', '12');
+      t.setAttribute('font-weight', '800');
+      t.setAttribute('fill', 'var(--primary-fg)');
+      t.textContent = '✓';
+      dot.appendChild(c);
+      dot.appendChild(t);
+      node.appendChild(dot);
+    });
   }
 
   /* ---------------- SVG Step Highlight ---------------- */
@@ -98,7 +127,7 @@
 
     if (!stepObj) {
       nodes.forEach(function (n) {
-        n.classList.remove('is-dim', 'is-active');
+        n.classList.remove('is-dim', 'is-active', 'is-bypassed');
         var isSel = selectedConceptId && n.getAttribute('data-concept') === selectedConceptId;
         n.classList.toggle('is-selected', !!isSel);
       });
@@ -108,14 +137,17 @@
     }
 
     var activeN = stepObj.nodes || [];
+    var bypassN = stepObj.bypassNodes || [];
     var activeE = stepObj.edges || [];
     var activeB = stepObj.badges || [];
 
     nodes.forEach(function (n) {
       var id = n.getAttribute('data-node');
-      var hit = activeN.indexOf(id) !== -1;
+      var isBypass = bypassN.indexOf(id) !== -1;
+      var hit = !isBypass && activeN.indexOf(id) !== -1;
+      n.classList.toggle('is-bypassed', isBypass);
       n.classList.toggle('is-active', hit);
-      n.classList.toggle('is-dim', activeN.length > 0 && !hit);
+      n.classList.toggle('is-dim', activeN.length > 0 && !hit && !isBypass);
       var isSel = selectedConceptId && n.getAttribute('data-concept') === selectedConceptId;
       n.classList.toggle('is-selected', !!isSel);
     });
@@ -138,6 +170,7 @@
     state.view = viewName;
     stopTimer('master');
     stopTimer('detail');
+    closeSimModal();
 
     ['atlas', 'directory', 'layers'].forEach(function (v) {
       var panel = document.getElementById('view-' + v);
@@ -206,6 +239,7 @@
           }
         });
       });
+      syncDoneDotsOnStack();
     }
 
     updateMasterStepUI();
@@ -237,9 +271,9 @@
     var narr = document.getElementById('master-narration');
     if (!stepObj) {
       narr.innerHTML =
-        '<div class="narration-head"><span class="narration-title">전체 스택 구조 보기 (선택된 박스: ' + esc(S.CONCEPTS[state.selectedConcept].shortTitle) + ')</span>' +
+        '<div class="narration-head"><span class="narration-title">전체 스택 구조 보기 (선택: ' + esc(S.CONCEPTS[state.selectedConcept].shortTitle) + ')</span>' +
         '<span class="tag tag-primary">' + esc(state.masterMode.toUpperCase()) + ' · ' + esc(state.masterDir.toUpperCase()) + '</span></div>' +
-        '<p class="narration-detail">번호 버튼이나 <strong>다음</strong>을 눌러 ' + esc(state.masterMode.toUpperCase()) + ' ' + esc(state.masterDir.toUpperCase()) + ' 경로를 한 단계씩 추적하거나, 위 SVG의 아무 박스나 클릭해 오른쪽에서 자세한 설명을 읽어 보세요.</p>';
+        '<p class="narration-detail">단계 번호나 <strong>다음</strong>을 눌러 경로를 추적하거나, 아래 SVG의 아무 박스나 클릭해 오른쪽 패널에서 READ/WRITE 상세 설명을 확인하세요.</p>';
     } else {
       var chips = (stepObj.symbols || []).map(function (sym) {
         return '<span class="symbol-chip">' + esc(sym) + '</span>';
@@ -252,10 +286,172 @@
     }
   }
 
+  /* ---------------- Mini Simulator Renderer (Shared: Inspector & Modal) ---------------- */
+  function buildSimMarkup(concept, wrapClass) {
+    var sc = concept.scenarios[state.detailScenario];
+    var html = '';
+    html += '<div class="control-bar" style="margin-bottom:8px">';
+    if (concept.scenarios.length > 1) {
+      html += '<div class="segmented js-sim-sc-bar" role="tablist">';
+      concept.scenarios.forEach(function (s, idx) {
+        html += '<button type="button" class="seg-btn' + (idx === state.detailScenario ? ' is-active' : '') + '" data-sc="' + idx + '">' + esc(s.label) + '</button>';
+      });
+      html += '</div>';
+    } else {
+      html += '<span class="tag">' + esc(sc.label) + '</span>';
+    }
+    if (wrapClass === 'inspector-svg-wrap') {
+      html += '<button id="open-sim-modal" type="button" class="btn">크게 보기</button>';
+    }
+    html += '</div>';
+
+    html += '<div class="svg-wrap ' + wrapClass + ' js-sim-stage">' + sc.svg + '</div>';
+    html += '<div class="stepper"><div class="step-pills js-sim-pills"></div>';
+    html += '<div class="step-actions">';
+    html += '<button type="button" class="btn js-detail-prev">이전</button>';
+    html += '<button type="button" class="btn btn-primary js-detail-next">다음</button>';
+    html += '<button type="button" class="btn js-detail-play">' + (state.detailTimer ? '일시정지' : '자동 재생') + '</button>';
+    html += '<button type="button" class="btn js-detail-reset">전체</button>';
+    html += '</div></div>';
+    html += '<div class="narration-box js-sim-narration"></div>';
+    return html;
+  }
+
+  function wireSimContainer(rootEl) {
+    var c = S.CONCEPTS[state.selectedConcept];
+    if (!c || !c.scenarios || !c.scenarios.length || !rootEl) return;
+
+    rootEl.querySelectorAll('.js-sim-sc-bar .seg-btn').forEach(function (sb) {
+      sb.addEventListener('click', function () {
+        stopTimer('detail');
+        state.detailScenario = Number(sb.getAttribute('data-sc'));
+        state.detailStep = 0;
+        renderConceptDetail();
+        if (state.modalOpen) renderSimModalBody();
+      });
+    });
+
+    var modalBtn = rootEl.querySelector('#open-sim-modal');
+    if (modalBtn) {
+      modalBtn.addEventListener('click', openSimModal);
+    }
+
+    rootEl.querySelectorAll('.js-detail-prev').forEach(function (b) {
+      b.addEventListener('click', function () {
+        stopTimer('detail');
+        if (state.detailStep > 0) { state.detailStep--; updateDetailStepUI(); }
+      });
+    });
+    rootEl.querySelectorAll('.js-detail-next').forEach(function (b) {
+      b.addEventListener('click', function () {
+        stopTimer('detail');
+        var steps = c.scenarios[state.detailScenario].steps;
+        if (state.detailStep < steps.length - 1) { state.detailStep++; updateDetailStepUI(); }
+      });
+    });
+    rootEl.querySelectorAll('.js-detail-reset').forEach(function (b) {
+      b.addEventListener('click', function () {
+        stopTimer('detail');
+        state.detailStep = -1;
+        updateDetailStepUI();
+      });
+    });
+    rootEl.querySelectorAll('.js-detail-play').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (state.detailTimer) { stopTimer('detail'); return; }
+        var steps = c.scenarios[state.detailScenario].steps;
+        if (state.detailStep < 0 || state.detailStep >= steps.length - 1) state.detailStep = 0;
+        updateDetailStepUI();
+        document.querySelectorAll('.js-detail-play').forEach(function (x) { x.textContent = '일시정지'; });
+        state.detailTimer = setInterval(function () {
+          if (state.detailStep < steps.length - 1) {
+            state.detailStep++;
+            updateDetailStepUI();
+          } else {
+            stopTimer('detail');
+          }
+        }, 2300);
+      });
+    });
+  }
+
+  function updateDetailStepUI() {
+    var c = S.CONCEPTS[state.selectedConcept];
+    if (!c || !c.scenarios || !c.scenarios.length) return;
+    var steps = c.scenarios[state.detailScenario].steps;
+    if (state.detailStep >= steps.length) state.detailStep = steps.length - 1;
+    var stepObj = state.detailStep >= 0 ? steps[state.detailStep] : null;
+
+    document.querySelectorAll('.js-sim-stage').forEach(function (stage) {
+      applySvgStep(stage, stepObj, null);
+    });
+
+    document.querySelectorAll('.js-sim-pills').forEach(function (wrap) {
+      wrap.innerHTML = steps.map(function (st, idx) {
+        return '<button type="button" class="step-pill' + (idx === state.detailStep ? ' is-active' : '') + '" data-dstep="' + idx + '">' + (idx + 1) + '</button>';
+      }).join('');
+      wrap.querySelectorAll('.step-pill').forEach(function (p) {
+        p.addEventListener('click', function () {
+          stopTimer('detail');
+          state.detailStep = Number(p.getAttribute('data-dstep'));
+          updateDetailStepUI();
+        });
+      });
+    });
+
+    document.querySelectorAll('.js-detail-prev').forEach(function (b) { b.disabled = state.detailStep <= 0; });
+    document.querySelectorAll('.js-detail-next').forEach(function (b) { b.disabled = state.detailStep >= steps.length - 1; });
+
+    document.querySelectorAll('.js-sim-narration').forEach(function (narr) {
+      if (!stepObj) {
+        narr.innerHTML =
+          '<div class="narration-head"><span class="narration-title">전체 도식 보기</span></div>' +
+          '<p class="narration-detail">번호나 다음 버튼을 눌러 단계별로 흐름을 따라가 보세요.</p>';
+      } else {
+        var chips = (stepObj.symbols || []).map(function (sym) {
+          return '<span class="symbol-chip">' + esc(sym) + '</span>';
+        }).join('');
+        narr.innerHTML =
+          '<div class="narration-head"><span class="narration-title">' + esc(stepObj.title) + '</span>' +
+          '<span class="tag tag-primary">단계 ' + (state.detailStep + 1) + ' / ' + steps.length + '</span></div>' +
+          '<p class="narration-detail">' + esc(stepObj.detail) + '</p>' +
+          (chips ? '<div class="symbol-row">' + chips + '</div>' : '');
+      }
+    });
+  }
+
+  /* ---------------- Simulator Modal ---------------- */
+  function openSimModal() {
+    var c = S.CONCEPTS[state.selectedConcept];
+    if (!c || !c.scenarios || !c.scenarios.length) return;
+    state.modalOpen = true;
+    document.getElementById('sim-modal-title').textContent = c.title + ' 시뮬레이터';
+    document.getElementById('sim-modal').classList.remove('is-hidden');
+    renderSimModalBody();
+  }
+
+  function renderSimModalBody() {
+    var c = S.CONCEPTS[state.selectedConcept];
+    var body = document.getElementById('sim-modal-body');
+    if (!c || !c.scenarios || !body) return;
+    body.innerHTML = buildSimMarkup(c, 'modal-svg-wrap');
+    wireSimContainer(body);
+    updateDetailStepUI();
+  }
+
+  function closeSimModal() {
+    state.modalOpen = false;
+    var m = document.getElementById('sim-modal');
+    if (m) m.classList.add('is-hidden');
+    var b = document.getElementById('sim-modal-body');
+    if (b) b.innerHTML = '';
+  }
+
   /* ---------------- Detailed Component Inspector ---------------- */
   function selectConcept(conceptId, scrollIntoView) {
     if (!S.CONCEPTS[conceptId]) return;
     stopTimer('detail');
+    closeSimModal();
     state.selectedConcept = conceptId;
     state.detailScenario = 0;
     state.detailStep = 0;
@@ -264,9 +460,7 @@
       state.inspectorTab = 'explain';
     }
 
-    if (state.view !== 'atlas') {
-      setView('atlas', true);
-    }
+    if (state.view !== 'atlas') setView('atlas', true);
     renderConceptDetail();
     updateMasterStepUI();
     syncHash();
@@ -289,27 +483,26 @@
         ? '<span class="tag tag-io">스토리지 축</span>'
         : '<span class="tag tag-primary">두 축 연결</span>';
     var zoneTag = '<span class="tag">' + esc(c.zone) + '</span>';
-    var layerTags = (c.layers || []).map(function (l) {
-      return '<span class="tag">' + esc(l) + '</span>';
-    }).join('');
+    var layerTags = (c.layers || []).map(function (l) { return '<span class="tag">' + esc(l) + '</span>'; }).join('');
     var isDone = !!state.done[c.id];
 
     var html = '';
-    html += '<div class="card-head compact-head"><div>';
-    html += '<div class="tag-row" style="margin-bottom:6px">' + zoneTag + axisTag + layerTags + '</div>';
+    html += '<div class="inspector-top-row">';
+    html += '<div class="tag-row">' + zoneTag + axisTag + layerTags + '</div>';
+    html += '<div class="step-actions">';
+    html += '<button id="expand-btn" type="button" class="btn">' + (state.inspectorExpanded ? '나란히 보기' : '넓게 보기') + '</button>';
+    html += '<button id="detail-done-btn" type="button" class="btn ' + (isDone ? 'btn-ok' : '') + '">' + (isDone ? '완료됨 ✓' : '완료 체크') + '</button>';
+    html += '</div></div>';
+
+    html += '<div class="card-head compact-head" style="display:block">';
     html += '<h2 class="card-title">' + esc(c.title) + '</h2>';
     html += '<p class="card-desc">' + esc(c.summary) + '</p>';
     html += '</div>';
-    html += '<div class="step-actions">';
-    html += '<button id="expand-btn" type="button" class="btn">' + (state.inspectorExpanded ? '나란히 보기' : '넓게 보기') + '</button>';
-    html += '<button id="detail-done-btn" type="button" class="btn ' + (isDone ? 'btn-ok' : '') + '">' + (isDone ? '완료됨' : '완료 체크') + '</button>';
-    html += '</div></div>';
 
     if (c.dataUnit) {
       html += '<div class="unit-bar">데이터 단위: ' + esc(c.dataUnit) + '</div>';
     }
 
-    /* Inner Tabs */
     html += '<div class="inspector-tabs" role="tablist">';
     html += '<button type="button" class="itab-btn' + (state.inspectorTab === 'explain' ? ' is-active' : '') + '" data-itab="explain">상세 설명 (READ/WRITE)</button>';
     if (hasSim) {
@@ -319,25 +512,21 @@
     html += '</div>';
 
     if (state.inspectorTab === 'explain') {
-      /* READ / WRITE Roles */
       html += '<div class="rw-grid">';
       html += '<div class="rw-box is-read"><h4>READ (읽기) 시 하는 일</h4><p>' + esc(c.readRole) + '</p></div>';
       html += '<div class="rw-box is-write"><h4>WRITE (쓰기) 시 하는 일</h4><p>' + esc(c.writeRole) + '</p></div>';
       html += '</div>';
 
-      /* Internals */
       html += '<div class="sub-card"><h3>내부 핵심 구조 · 커널 함수</h3><ul>';
       (c.internals || []).forEach(function (item) { html += '<li>' + esc(item) + '</li>'; });
       html += '</ul></div>';
 
-      /* Observability Tools */
       if (c.tools && c.tools.length) {
         html += '<div class="sub-card"><h3>실전 관측 · 확인 도구</h3><div class="tool-chips">';
         c.tools.forEach(function (t) { html += '<span class="tool-chip">' + esc(t) + '</span>'; });
         html += '</div></div>';
       }
 
-      /* Symmetry Table (DMA / IOMMU) */
       if (c.symmetryTable) {
         html += '<div class="sub-card"><h3>CPU vs 장치 (1:1 대칭 구조)</h3><div class="data-table-wrap"><table class="data-table"><thead><tr>';
         c.symmetryTable.headers.forEach(function (h) { html += '<th>' + h + '</th>'; });
@@ -348,8 +537,7 @@
         html += '</tbody></table></div></div>';
       }
 
-      /* Peers & Connected Components */
-      html += '<div class="sub-card"><h3>동급 짝꿍 &amp; 연결된 계층</h3><div class="peer-chips" style="margin-bottom:8px">';
+      html += '<div class="sub-card"><h3>동급 짝꿍 &amp; 연결된 계층</h3><div class="peer-chips" style="margin-bottom:7px">';
       (c.peers || []).forEach(function (p) {
         if (p.id && S.CONCEPTS[p.id]) {
           html += '<button type="button" class="peer-chip is-link" data-jump="' + esc(p.id) + '">' + esc(p.label) + ' &rarr;</button>';
@@ -359,7 +547,7 @@
       });
       html += '</div>';
       if (c.related && c.related.length) {
-        html += '<div style="font-size:12px;color:var(--text-muted);margin-bottom:5px">위/아래로 이어지는 개념:</div><div class="peer-chips">';
+        html += '<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">위/아래 연결 개념:</div><div class="peer-chips">';
         c.related.forEach(function (rid) {
           var rc = S.CONCEPTS[rid];
           if (rc) html += '<button type="button" class="peer-chip" data-jump="' + esc(rid) + '">' + esc(rc.shortTitle) + '</button>';
@@ -368,33 +556,16 @@
       }
       html += '</div>';
 
-      /* Pitfalls */
       html += '<div class="sub-card"><h3>자주 헷갈리는 포인트</h3><ul>';
       (c.pitfalls || []).forEach(function (pf) { html += '<li>' + esc(pf) + '</li>'; });
       html += '</ul></div>';
     } else if (state.inspectorTab === 'sim' && hasSim) {
       if (state.detailScenario >= c.scenarios.length) state.detailScenario = 0;
-      var sc = c.scenarios[state.detailScenario];
-      if (c.scenarios.length > 1) {
-        html += '<div class="control-bar"><div id="detail-scenario-bar" class="segmented" role="tablist">';
-        c.scenarios.forEach(function (s, idx) {
-          html += '<button type="button" class="seg-btn' + (idx === state.detailScenario ? ' is-active' : '') + '" data-sc="' + idx + '">' + esc(s.label) + '</button>';
-        });
-        html += '</div></div>';
-      }
-      html += '<div id="detail-svg-stage" class="svg-wrap inspector-svg-wrap">' + sc.svg + '</div>';
-      html += '<div class="stepper"><div id="detail-step-pills" class="step-pills"></div>';
-      html += '<div class="step-actions">';
-      html += '<button id="detail-prev" type="button" class="btn">이전</button>';
-      html += '<button id="detail-next" type="button" class="btn btn-primary">다음</button>';
-      html += '<button id="detail-play" type="button" class="btn">자동 재생</button>';
-      html += '<button id="detail-reset" type="button" class="btn">전체</button>';
-      html += '</div></div>';
-      html += '<div id="detail-narration" class="narration-box"></div>';
+      html += buildSimMarkup(c, 'inspector-svg-wrap');
     } else if (state.inspectorTab === 'memo') {
       var memoVal = state.memos[c.id] || '';
-      html += '<div class="sub-card"><div class="card-head compact-head" style="border:0;padding-bottom:6px;margin-bottom:6px">';
-      html += '<h3 style="margin:0">내 정리 메모 (이 브라우저에만 저장)</h3>';
+      html += '<div class="sub-card"><div class="inspector-top-row">';
+      html += '<h3 style="margin:0">내 정리 메모 (브라우저 저장)</h3>';
       html += '<div class="step-actions"><span id="memo-status" class="memo-status"></span>';
       html += '<button id="memo-copy" type="button" class="btn">Markdown 복사</button></div></div>';
       html += '<textarea id="memo-textarea" class="memo-textarea" placeholder="직접 이해한 내용, 헷갈렸던 지점, 추가로 정리할 링크를 적어 두세요.">' + esc(memoVal) + '</textarea>';
@@ -403,14 +574,11 @@
 
     card.innerHTML = html;
 
-    /* Wire handlers */
     document.getElementById('expand-btn').addEventListener('click', function () {
       state.inspectorExpanded = !state.inspectorExpanded;
       document.getElementById('split-layout').classList.toggle('is-expanded', state.inspectorExpanded);
       renderConceptDetail();
-      if (state.inspectorExpanded) {
-        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+      if (state.inspectorExpanded) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
 
     document.getElementById('detail-done-btn').addEventListener('click', function () {
@@ -458,91 +626,8 @@
     }
 
     if (state.inspectorTab === 'sim' && hasSim) {
-      card.querySelectorAll('#detail-scenario-bar .seg-btn').forEach(function (sb) {
-        sb.addEventListener('click', function () {
-          stopTimer('detail');
-          state.detailScenario = Number(sb.getAttribute('data-sc'));
-          state.detailStep = 0;
-          renderConceptDetail();
-        });
-      });
-
-      document.getElementById('detail-prev').addEventListener('click', function () {
-        stopTimer('detail');
-        if (state.detailStep > 0) { state.detailStep--; updateDetailStepUI(); }
-      });
-      document.getElementById('detail-next').addEventListener('click', function () {
-        stopTimer('detail');
-        var steps = c.scenarios[state.detailScenario].steps;
-        if (state.detailStep < steps.length - 1) { state.detailStep++; updateDetailStepUI(); }
-      });
-      document.getElementById('detail-reset').addEventListener('click', function () {
-        stopTimer('detail');
-        state.detailStep = -1;
-        updateDetailStepUI();
-      });
-      document.getElementById('detail-play').addEventListener('click', function () {
-        if (state.detailTimer) {
-          stopTimer('detail');
-          return;
-        }
-        var steps = c.scenarios[state.detailScenario].steps;
-        if (state.detailStep < 0 || state.detailStep >= steps.length - 1) state.detailStep = 0;
-        updateDetailStepUI();
-        document.getElementById('detail-play').textContent = '일시정지';
-        state.detailTimer = setInterval(function () {
-          if (state.detailStep < steps.length - 1) {
-            state.detailStep++;
-            updateDetailStepUI();
-          } else {
-            stopTimer('detail');
-          }
-        }, 2300);
-      });
-
+      wireSimContainer(card);
       updateDetailStepUI();
-    }
-  }
-
-  function updateDetailStepUI() {
-    var c = S.CONCEPTS[state.selectedConcept];
-    if (!c || !c.scenarios || !c.scenarios.length) return;
-    var steps = c.scenarios[state.detailScenario].steps;
-    if (state.detailStep >= steps.length) state.detailStep = steps.length - 1;
-
-    var stage = document.getElementById('detail-svg-stage');
-    var stepObj = state.detailStep >= 0 ? steps[state.detailStep] : null;
-    applySvgStep(stage, stepObj, null);
-
-    var pillsWrap = document.getElementById('detail-step-pills');
-    pillsWrap.innerHTML = steps.map(function (st, idx) {
-      return '<button type="button" class="step-pill' + (idx === state.detailStep ? ' is-active' : '') + '" data-dstep="' + idx + '">' + (idx + 1) + '</button>';
-    }).join('');
-    pillsWrap.querySelectorAll('.step-pill').forEach(function (p) {
-      p.addEventListener('click', function () {
-        stopTimer('detail');
-        state.detailStep = Number(p.getAttribute('data-dstep'));
-        updateDetailStepUI();
-      });
-    });
-
-    document.getElementById('detail-prev').disabled = state.detailStep <= 0;
-    document.getElementById('detail-next').disabled = state.detailStep >= steps.length - 1;
-
-    var narr = document.getElementById('detail-narration');
-    if (!stepObj) {
-      narr.innerHTML =
-        '<div class="narration-head"><span class="narration-title">전체 도식 보기</span></div>' +
-        '<p class="narration-detail">번호나 다음 버튼을 눌러 단계별로 흐름을 따라가 보세요.</p>';
-    } else {
-      var chips = (stepObj.symbols || []).map(function (sym) {
-        return '<span class="symbol-chip">' + esc(sym) + '</span>';
-      }).join('');
-      narr.innerHTML =
-        '<div class="narration-head"><span class="narration-title">' + esc(stepObj.title) + '</span>' +
-        '<span class="tag tag-primary">단계 ' + (state.detailStep + 1) + ' / ' + steps.length + '</span></div>' +
-        '<p class="narration-detail">' + esc(stepObj.detail) + '</p>' +
-        (chips ? '<div class="symbol-row">' + chips + '</div>' : '');
     }
   }
 
@@ -677,6 +762,9 @@
     document.getElementById('nav-directory').addEventListener('click', function () { setView('directory'); });
     document.getElementById('nav-layers').addEventListener('click', function () { setView('layers'); });
 
+    document.getElementById('sim-modal-close').addEventListener('click', closeSimModal);
+    document.getElementById('sim-modal-backdrop').addEventListener('click', closeSimModal);
+
     document.querySelectorAll('#master-mode-bar .seg-btn').forEach(function (b) {
       b.addEventListener('click', function () {
         stopTimer('master');
@@ -713,10 +801,7 @@
     });
 
     document.getElementById('master-play').addEventListener('click', function () {
-      if (state.masterTimer) {
-        stopTimer('master');
-        return;
-      }
+      if (state.masterTimer) { stopTimer('master'); return; }
       var steps = getMasterSteps();
       if (state.masterStep < 0 || state.masterStep >= steps.length - 1) state.masterStep = 0;
       updateMasterStepUI();
@@ -754,20 +839,33 @@
     });
 
     document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && state.modalOpen) {
+        closeSimModal();
+        return;
+      }
       var tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
       if (tag === 'input' || tag === 'textarea' || state.view !== 'atlas') return;
+
+      if (state.modalOpen) {
+        var c = S.CONCEPTS[state.selectedConcept];
+        if (!c || !c.scenarios) return;
+        var dSteps = c.scenarios[state.detailScenario].steps;
+        if (e.key === 'ArrowRight' && state.detailStep < dSteps.length - 1) {
+          stopTimer('detail'); state.detailStep++; updateDetailStepUI();
+        } else if (e.key === 'ArrowLeft' && state.detailStep > 0) {
+          stopTimer('detail'); state.detailStep--; updateDetailStepUI();
+        }
+        return;
+      }
+
       if (e.key === 'ArrowRight') {
         var steps = getMasterSteps();
         if (state.masterStep < steps.length - 1) {
-          stopTimer('master');
-          state.masterStep++;
-          updateMasterStepUI();
+          stopTimer('master'); state.masterStep++; updateMasterStepUI();
         }
       } else if (e.key === 'ArrowLeft') {
         if (state.masterStep > 0) {
-          stopTimer('master');
-          state.masterStep--;
-          updateMasterStepUI();
+          stopTimer('master'); state.masterStep--; updateMasterStepUI();
         }
       }
     });
