@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Linux I/O &amp; Memory Study Atlas</title>
+  <meta name="description" content="Linux READ/WRITE 전체 데이터 경로와 가상 메모리, 캐시, O_DIRECT, mmap, TLB, DMA/IOMMU, io_uring, SPDK를 단계별 SVG 시뮬레이터로 정리하는 공개 학습 페이지입니다." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">IO</div>
+        <div>
+          <div class="brand-title">linux-io-study</div>
+          <div class="brand-sub">READ/WRITE 전체 경로 · 계층별 개념 정리 노트</div>
+        </div>
+      </div>
+
+      <nav class="top-nav" aria-label="주요 화면 전환">
+        <button id="nav-atlas" class="nav-btn is-active" type="button">READ/WRITE 지도</button>
+        <button id="nav-directory" class="nav-btn" type="button">개념 라이브러리</button>
+        <button id="nav-layers" class="nav-btn" type="button">6계층 동급표</button>
+      </nav>
+
+      <div class="header-actions">
+        <span id="progress-pill" class="progress-pill">완료 0/14</span>
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="테마 전환">다크 모드</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- VIEW 1: Master READ/WRITE Atlas + Inline Concept Deep-Dive -->
+    <section id="view-atlas" class="view-panel">
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h1 class="card-title">전체 READ / WRITE 파이프라인 시뮬레이터</h1>
+            <p class="card-desc">모드와 방향을 고른 뒤 단계별로 추적하거나, 다이어그램의 아무 노드나 클릭해 아래에서 해당 개념을 깊게 정리할 수 있습니다.</p>
+          </div>
+          <div class="tag-row">
+            <span class="tag tag-mem">축 A: 가상 메모리</span>
+            <span class="tag tag-io">축 B: 스토리지 I/O</span>
+          </div>
+        </div>
+
+        <div class="control-bar">
+          <div id="master-mode-bar" class="segmented" role="tablist" aria-label="I/O 경로 모드">
+            <button class="seg-btn is-active" type="button" data-mode="buffered">Buffered I/O</button>
+            <button class="seg-btn" type="button" data-mode="odirect">O_DIRECT</button>
+            <button class="seg-btn" type="button" data-mode="mmap">mmap</button>
+            <button class="seg-btn" type="button" data-mode="iouring">io_uring + O_DIRECT</button>
+            <button class="seg-btn" type="button" data-mode="spdk">SPDK</button>
+          </div>
+
+          <div id="master-dir-bar" class="segmented" role="tablist" aria-label="READ/WRITE 방향">
+            <button class="seg-btn is-read is-active" type="button" data-dir="read">READ (읽기)</button>
+            <button class="seg-btn is-write" type="button" data-dir="write">WRITE (쓰기)</button>
+          </div>
+        </div>
+
+        <div id="master-svg-stage" class="svg-wrap"></div>
+
+        <div class="stepper">
+          <div id="master-step-pills" class="step-pills"></div>
+          <div class="step-actions">
+            <button id="master-prev" class="btn" type="button">이전 (&larr;)</button>
+            <button id="master-next" class="btn btn-primary" type="button">다음 (&rarr;)</button>
+            <button id="master-play" class="btn" type="button">자동 재생</button>
+            <button id="master-reset" class="btn" type="button">전체 강조</button>
+          </div>
+        </div>
+
+        <div id="master-narration" class="narration-box"></div>
+        <p class="hint-line">팁: 위 SVG의 어떤 박스를 클릭해도 아래 <strong>개념 상세 패널</strong>로 즉시 이동하며, 키보드 <code>&larr;</code> / <code>&rarr;</code> 키로 단계를 넘길 수 있습니다.</p>
+      </article>
+
+      <!-- Selected Concept Deep-Dive Panel -->
+      <article id="concept-detail-card" class="card"></article>
+    </section>
+
+    <!-- VIEW 2: Concept Library Directory -->
+    <section id="view-directory" class="view-panel is-hidden">
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">개념 라이브러리 (필요할 때마다 하나씩 채우기)</h2>
+            <p class="card-desc">핵심 개념은 단계별 SVG 시뮬레이터로 정리되어 있고, 확장 예정 개념은 개요와 체크리스트가 준비되어 있습니다.</p>
+          </div>
+        </div>
+
+        <div class="filter-row">
+          <input id="dir-search" class="search-input" type="search" placeholder="개념 이름, 역할, 동급 용어 검색 (예: TLB, GUP, Page Cache)" />
+          <div id="dir-filter-bar" class="segmented" role="tablist" aria-label="계층 및 상태 필터">
+            <button class="seg-btn is-active" type="button" data-filter="all">전체</button>
+            <button class="seg-btn" type="button" data-filter="done">정리 완료</button>
+            <button class="seg-btn" type="button" data-filter="draft">확장 예정</button>
+            <button class="seg-btn" type="button" data-filter="L1">L1</button>
+            <button class="seg-btn" type="button" data-filter="L2">L2</button>
+            <button class="seg-btn" type="button" data-filter="L3">L3</button>
+            <button class="seg-btn" type="button" data-filter="L4">L4</button>
+            <button class="seg-btn" type="button" data-filter="L5">L5</button>
+            <button class="seg-btn" type="button" data-filter="L6">L6</button>
+          </div>
+        </div>
+
+        <div id="dir-grid" class="dir-grid"></div>
+      </article>
+    </section>
+
+    <!-- VIEW 3: 6-Layer Peer Matrix -->
+    <section id="view-layers" class="view-panel is-hidden">
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">6계층 동급 짝꿍 비교표</h2>
+            <p class="card-desc">같은 가로줄이 동일한 계층(높이)입니다. 왼쪽 가상 메모리 축과 오른쪽 스토리지 I/O 축에서 누가 누구와 동급인지 한눈에 비교합니다.</p>
+          </div>
+          <div id="matrix-filter-bar" class="segmented" role="tablist" aria-label="비교표 강조 필터">
+            <button class="seg-btn is-active" type="button" data-mfilter="all">전체 보기</button>
+            <button class="seg-btn" type="button" data-mfilter="odirect">O_DIRECT 경로</button>
+            <button class="seg-btn" type="button" data-mfilter="mmap">mmap 경로</button>
+            <button class="seg-btn" type="button" data-mfilter="caches">캐시만 비교</button>
+          </div>
+        </div>
+
+        <div id="layer-matrix" class="layer-matrix"></div>
+        <p id="matrix-footer" class="hint-line"></p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>linux-io-study · Linux OS, 가상 메모리, 스토리지 I/O 공개 학습 노트</span>
+    <span><a href="https://github.com/ymw0407/linux-io-study" target="_blank" rel="noopener noreferrer">GitHub 저장소에서 개념 추가하기 &rarr;</a></span>
+  </footer>
+
+  <!-- Concept Data Modules (Classic scripts for GitHub Pages + local file:// compatibility) -->
+  <script src="js/concepts/io-paths.js"></script>
+  <script src="js/concepts/memory-cache.js"></script>
+  <script src="js/concepts/kernel-hw.js"></script>
+  <script src="js/concepts/index.js"></script>
+  <!-- Interactive Engines -->
+  <script src="js/pipeline.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
